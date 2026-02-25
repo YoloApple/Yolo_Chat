@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Chat Room Test</title>
+  <meta charset="UTF-8">
+  <style>
+    body { font-family: Arial; padding: 20px; }
+    #messages { 
+      border: 1px solid #ccc; 
+      height: 300px; 
+      overflow-y: scroll; 
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .message { 
+      margin: 5px 0; 
+      padding: 5px;
+      background: #f0f0f0;
+      border-radius: 3px;
+    }
+    .my-message { background: #d4edda; }
+    input, button { 
+      padding: 8px; 
+      margin: 5px;
+    }
+    #messageInput { width: 300px; }
+  </style>
+</head>
+<body>
+  <h2>Chat Room Test Client</h2>
+  
+  <!-- Form join room -->
+  <div id="joinSection">
+    <input id="userId" placeholder="Your User ID" value="user_123">
+    <input id="roomId" placeholder="Room ID" value="room_1">
+    <button onclick="joinRoom()">Join Room</button>
+  </div>
+
+  <!-- Chat UI (ẩn cho đến khi join) -->
+  <div id="chatSection" style="display:none;">
+    <h3>Room: <span id="currentRoom"></span></h3>
+    <div id="messages"></div>
+    <input id="messageInput" placeholder="Type message..." onkeypress="handleKeyPress(event)">
+    <button onclick="sendMessage()">Send</button>
+  </div>
+
+  <!-- Load Socket.IO client library -->
+  <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+  
+  <script>
+    let socket;
+    let currentUserId;
+    let currentRoomId;
+
+    // Kết nối tới server
+    function connectSocket() {
+      socket = io('http://localhost:3000');
+
+      // Lắng nghe kết nối thành công
+      socket.on('connect', () => {
+        console.log('✅ Connected to server:', socket.id);
+      });
+
+      // Lắng nghe tin nhắn mới
+      socket.on('receive_message', (data) => {
+        console.log('📩 Received message:', data);
+        displayMessage(data);
+      });
+
+      // Lắng nghe lịch sử tin nhắn
+      socket.on('load_messages', (data) => {
+        console.log('📖 Loaded messages:', data.messages.length);
+        data.messages.forEach(msg => displayMessage(msg));
+      });
+
+      // Lắng nghe user join
+      socket.on('user_joined', (data) => {
+        console.log('👋 User joined:', data);
+        displaySystemMessage(data.message);
+      });
+
+      // Lắng nghe user left
+      socket.on('user_left', (data) => {
+        console.log('👋 User left:', data);
+        displaySystemMessage(data.message);
+      });
+
+      // Lắng nghe disconnect
+      socket.on('disconnect', () => {
+        console.log('❌ Disconnected from server');
+      });
+    }
+
+    // Join room
+    function joinRoom() {
+      currentUserId = document.getElementById('userId').value;
+      currentRoomId = document.getElementById('roomId').value;
+
+      if (!currentUserId || !currentRoomId) {
+        alert('Please enter both User ID and Room ID');
+        return;
+      }
+
+      // Kết nối socket nếu chưa
+      if (!socket) connectSocket();
+
+      // Emit join_room event
+      socket.emit('join_room', 
+        { roomId: currentRoomId, userId: currentUserId },
+        (response) => {
+          if (response.success) {
+            console.log('✅ Joined room successfully:', response);
+            
+            // Hiển thị chat UI
+            document.getElementById('joinSection').style.display = 'none';
+            document.getElementById('chatSection').style.display = 'block';
+            document.getElementById('currentRoom').textContent = currentRoomId;
+          } else {
+            alert('Failed to join room: ' + response.error.message);
+          }
+        }
+      );
+    }
+
+    // Gửi tin nhắn
+    function sendMessage() {
+      const input = document.getElementById('messageInput');
+      const content = input.value.trim();
+
+      if (!content) return;
+
+      socket.emit('send_message',
+        { 
+          roomId: currentRoomId, 
+          senderId: currentUserId, 
+          content 
+        },
+        (response) => {
+          if (response.success) {
+            console.log('✅ Message sent:', response.messageId);
+            input.value = '';
+          } else {
+            alert('Failed to send message: ' + response.error.message);
+          }
+        }
+      );
+    }
+
+    // Handle Enter key
+    function handleKeyPress(e) {
+      if (e.key === 'Enter') sendMessage();
+    }
+
+    // Hiển thị tin nhắn
+    function displayMessage(msg) {
+      const div = document.createElement('div');
+      div.className = 'message' + (msg.senderId === currentUserId ? ' my-message' : '');
+      
+      const time = new Date(msg.createdAt).toLocaleTimeString();
+      div.innerHTML = `<strong>${msg.senderId}</strong> (${time}): ${msg.content}`;
+      
+      document.getElementById('messages').appendChild(div);
+      
+      // Scroll to bottom
+      document.getElementById('messages').scrollTop = 9999;
+    }
+
+    // Hiển thị system message
+    function displaySystemMessage(text) {
+      const div = document.createElement('div');
+      div.style.fontStyle = 'italic';
+      div.style.color = '#666';
+      div.textContent = text;
+      document.getElementById('messages').appendChild(div);
+    }
+  </script>
+</body>
+</html>
